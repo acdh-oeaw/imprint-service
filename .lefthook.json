@@ -1,14 +1,19 @@
 {
 	"$schema": "./node_modules/lefthook/schema.json",
 	"pre-commit": {
+		"parallel": false,
 		"jobs": [
 			{
-				"name": "oxlint",
-				"run": "bun oxlint --fix --no-error-on-unmatched-pattern --report-unused-disable-directives --type-aware --type-check {staged_files}",
-				"stage_fixed": true
+				"name": "lint",
+				"run": "bun lint --fix --staged"
 			},
 			{
-				"name": "fmt",
+				"name": "types",
+				"glob": "*.{ts,tsx}",
+				"run": "bun check {staged_files}"
+			},
+			{
+				"name": "format",
 				"run": "bun fmt --staged"
 			}
 		]

@@ -1,5 +1,5 @@
-import type { Locale } from "./config";
 import type { ImprintConfig } from "./imprint-config";
+import type { Locale } from "./locales";
 
 type PartialName = Exclude<keyof ImprintConfig, "hasMatomo">;
 

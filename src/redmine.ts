@@ -2,24 +2,24 @@ import * as v from "valibot";
 
 import { env } from "./env";
 
-export class HttpError extends Error {
+export class RedmineHttpError extends Error {
 	readonly response: Response;
 
 	constructor(response: Response) {
 		super(`${String(response.status)} ${response.statusText}`);
-		this.name = "HttpError";
+		this.name = "RedmineHttpError";
 		this.response = response;
 	}
 }
 
 /** Redmine could not be reached, or did not respond in time. */
-export class UnreachableError extends Error {
+export class RedmineUnreachableError extends Error {
 	readonly timedOut: boolean;
 
 	constructor(cause: unknown) {
 		const timedOut = cause instanceof DOMException && cause.name === "TimeoutError";
 		super(timedOut ? "Request timed out" : "Unable to connect", { cause });
-		this.name = "UnreachableError";
+		this.name = "RedmineUnreachableError";
 		this.timedOut = timedOut;
 	}
 }
@@ -44,7 +44,7 @@ async function fetchRedmine(pathname: string, init?: RequestInit): Promise<Respo
 		try {
 			response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout) });
 		} catch (error) {
-			throw new UnreachableError(error);
+			throw new RedmineUnreachableError(error);
 		}
 
 		if (response.ok) {
@@ -54,7 +54,7 @@ async function fetchRedmine(pathname: string, init?: RequestInit): Promise<Respo
 		await response.body?.cancel();
 
 		if (attempt >= maxAttempts || !retryStatusCodes.has(response.status)) {
-			throw new HttpError(response);
+			throw new RedmineHttpError(response);
 		}
 
 		await Bun.sleep(getRetryDelay(response));
@@ -97,4 +97,8 @@ export async function getRedmineIssueById(id: number): Promise<RedmineIssue> {
 	const { issue } = v.parse(redmineIssueSchema, await response.json());
 
 	return issue;
+}
+
+export function getCustomFieldValue(issue: RedmineIssue, name: string): unknown {
+	return issue.custom_fields.find((field) => field.name === name)?.value;
 }
