@@ -1,5 +1,5 @@
 {
-	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"$schema": "https://raw.githubusercontent.com/oxc-project/oxc/refs/heads/main/npm/oxlint/configuration_schema.json",
 	"plugins": ["unicorn", "typescript", "node", "import", "promise", "oxc"],
 	"categories": {
 		"correctness": "error",
@@ -8,10 +8,14 @@
 		"perf": "off",
 		"style": "off",
 		"restriction": "off",
-		"nursery": "off",
+		"nursery": "off"
 	},
 	"rules": {
 		"curly": "error",
-		"no-shadow": "off",
+		"no-shadow": "off"
 	},
+	"options": {
+		"reportUnusedDisableDirectives": "error",
+		"typeAware": true
+	}
 }

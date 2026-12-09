@@ -4,10 +4,10 @@
 	"jsdoc": true,
 	"printWidth": 100,
 	"sortImports": {
-		"groups": [["side_effect"], ["builtin"], ["external"], ["internal", "subpath"], ["unknown"]],
+		"groups": [["side_effect"], ["builtin"], ["external"], ["internal", "subpath"], ["unknown"]]
 	},
 	"sortPackageJson": {
-		"sortScripts": true,
+		"sortScripts": true
 	},
-	"useTabs": true,
+	"useTabs": true
 }

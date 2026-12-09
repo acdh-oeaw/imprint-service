@@ -13,6 +13,10 @@
 	"js/ts.inlayHints.parameterNames.enabled": "all",
 	"js/ts.preferences.importModuleSpecifier": "non-relative",
 	"js/ts.tsdk.path": "node_modules/typescript/lib",
+	"json.schemaDownload.trustedDomains": {
+		"https://www.schemastore.org/": true,
+		"https://raw.githubusercontent.com/oxc-project/oxc/": true
+	},
 	"oxc.enable": true,
 	"terminal.integrated.enablePersistentSessions": false,
 	"workbench.editor.labelFormat": "medium",
