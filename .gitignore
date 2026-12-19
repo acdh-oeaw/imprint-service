@@ -1,6 +1,10 @@
 # dependencies
 node_modules/
 
+# build output
+/imprint-service
+/imprint-service.map
+
 # logs
 *.log
 

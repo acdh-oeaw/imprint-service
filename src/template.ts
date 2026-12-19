@@ -1,3 +1,16 @@
+import deCopyrightNotice from "#/content/de/copyright-notice.md" with { type: "text" };
+import deMatomoNotice from "#/content/de/matomo-notice.md" with { type: "text" };
+import deProjectNature from "#/content/de/project-nature.md" with { type: "text" };
+import deResponsiblePersons from "#/content/de/responsible-persons.md" with { type: "text" };
+import deTemplate from "#/content/de/template.md" with { type: "text" };
+import deWebsiteAim from "#/content/de/website-aim.md" with { type: "text" };
+import enCopyrightNotice from "#/content/en/copyright-notice.md" with { type: "text" };
+import enMatomoNotice from "#/content/en/matomo-notice.md" with { type: "text" };
+import enProjectNature from "#/content/en/project-nature.md" with { type: "text" };
+import enResponsiblePersons from "#/content/en/responsible-persons.md" with { type: "text" };
+import enTemplate from "#/content/en/template.md" with { type: "text" };
+import enWebsiteAim from "#/content/en/website-aim.md" with { type: "text" };
+
 import type { ImprintConfig } from "./imprint-config";
 import type { Locale } from "./locales";
 
@@ -8,26 +21,28 @@ interface Template {
 	partials: Record<PartialName, string>;
 }
 
-function read(locale: Locale, name: string): Promise<string> {
-	return Bun.file(`content/${locale}/${name}.md`).text();
-}
-
-async function loadTemplate(locale: Locale): Promise<Template> {
-	return {
-		template: await read(locale, "template"),
-		partials: {
-			copyrightNotice: await read(locale, "copyright-notice"),
-			matomoNotice: await read(locale, "matomo-notice"),
-			projectNature: await read(locale, "project-nature"),
-			responsiblePersons: await read(locale, "responsible-persons"),
-			websiteAim: await read(locale, "website-aim"),
-		},
-	};
-}
-
+/** Templates are imported as text, so they are embedded in the compiled executable. */
 const templatesByLocale: Record<Locale, Template> = {
-	de: await loadTemplate("de"),
-	en: await loadTemplate("en"),
+	de: {
+		template: deTemplate,
+		partials: {
+			copyrightNotice: deCopyrightNotice,
+			matomoNotice: deMatomoNotice,
+			projectNature: deProjectNature,
+			responsiblePersons: deResponsiblePersons,
+			websiteAim: deWebsiteAim,
+		},
+	},
+	en: {
+		template: enTemplate,
+		partials: {
+			copyrightNotice: enCopyrightNotice,
+			matomoNotice: enMatomoNotice,
+			projectNature: enProjectNature,
+			responsiblePersons: enResponsiblePersons,
+			websiteAim: enWebsiteAim,
+		},
+	},
 };
 
 const placeholder = /{{\s*(\w+)\s*}}/g;
