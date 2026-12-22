@@ -34,3 +34,8 @@ readinessProbe:
   timeoutSeconds: 3
   scheme: "HTTP"
   probeType: "httpGet"
+# keep serving until the ingress has stopped routing to the pod
+lifecycle:
+  preStop:
+    exec:
+      command: ["sleep", "5"]
