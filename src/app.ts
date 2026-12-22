@@ -80,7 +80,7 @@ export interface AppOptions {
 
 export function createApp({ logger, redmine }: AppOptions): Hono<LoggerEnv> {
 	const app = new Hono<LoggerEnv>({ strict: false });
-	const serviceImprintConfigs = createServiceImprintConfigs(redmine);
+	const serviceImprintConfigs = createServiceImprintConfigs({ logger, redmine });
 
 	app.use(cors(), requestId(), requestLogger(logger));
 

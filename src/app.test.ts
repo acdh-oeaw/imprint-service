@@ -233,10 +233,23 @@ describe("redmine failures", () => {
 		expect((await request(pathname)).status).toBe(404);
 	});
 
-	it.each(["", "projectNature: ["])(
-		"should respond with 502 Bad Gateway when the imprint config is %p",
+	it.each(["", " \r\n"])(
+		"should respond with the default text when the imprint config is %p",
 		async (params) => {
 			redmine.getIssueById.mockResolvedValue(createIssue(params));
+			const res = await request(pathname);
+			expect(res.status).toBe(200);
+			expect(await res.text()).toBe(await (await request("/imprint")).text());
+		},
+	);
+
+	it.each([
+		["is invalid", createIssue("projectNature: [")],
+		["field does not exist", { custom_fields: [] }],
+	])(
+		"should respond with 502 Bad Gateway when the imprint config %s",
+		async (_description, issue) => {
+			redmine.getIssueById.mockResolvedValue(issue);
 			const res = await request(pathname);
 			expect(res.status).toBe(502);
 			expect(await res.json()).toMatchObject({ code: "invalid_service_config" });
