@@ -28,6 +28,22 @@ describe("parseImprintConfig", () => {
 		expect(config.websiteAim?.de).toBe("a");
 	});
 
+	it("should treat blank text as unset", () => {
+		const config = parseImprintConfig(
+			'projectNature: ""\nresponsiblePersons:\n  de: ""\n  en: " "\nwebsiteAim:\n  de: a\n  en: ""',
+		);
+		expect(config.projectNature).toBeNull();
+		expect(config.responsiblePersons).toEqual({ de: null, en: null });
+		expect(config.websiteAim).toEqual({ de: "a", en: null });
+	});
+
+	it("should throw on text without languages", () => {
+		expect(() => parseImprintConfig("responsiblePersons: Name")).toThrow(/responsiblePersons/);
+		expect(() => parseImprintConfig("responsiblePersons:\n  de: [a]")).toThrow(
+			/responsiblePersons\.de/,
+		);
+	});
+
 	it("should throw on invalid yaml", () => {
 		expect(() => parseImprintConfig("a: [")).toThrow(ImprintConfigParseError);
 	});

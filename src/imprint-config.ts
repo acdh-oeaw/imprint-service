@@ -1,10 +1,23 @@
 import * as v from "valibot";
 
-/** An empty section (a key without value) is parsed as `null`, and treated as unset. */
-const localizedTextSchema = v.nullish(
+/**
+ * Treats blank text as unset, like a key without value (which is parsed as `null`), because authors
+ * use `""` to mean that there is no custom text.
+ */
+function unsetWhenBlank<TSchema extends v.GenericSchema>(schema: TSchema) {
+	return v.nullish(
+		v.pipe(
+			v.unknown(),
+			v.transform((input) => (typeof input === "string" && input.trim() === "" ? null : input)),
+			v.nullable(schema),
+		),
+	);
+}
+
+const localizedTextSchema = unsetWhenBlank(
 	v.object({
-		de: v.nullish(v.pipe(v.string(), v.nonEmpty())),
-		en: v.nullish(v.pipe(v.string(), v.nonEmpty())),
+		de: unsetWhenBlank(v.string()),
+		en: unsetWhenBlank(v.string()),
 	}),
 );
 
