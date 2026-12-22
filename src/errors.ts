@@ -1,9 +1,12 @@
-import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import * as v from "valibot";
 
 import { ImprintConfigParseError } from "./imprint-config";
-import { RedmineHttpError, RedmineUnreachableError } from "./redmine";
+import {
+	ServiceNotFoundError,
+	UpstreamError,
+	UpstreamTimeoutError,
+	UpstreamUnavailableError,
+} from "./upstream-errors";
 
 /** An invalid path or query parameter. */
 export interface ValidationIssue {
@@ -42,42 +45,15 @@ export interface ApiErrorResponse {
 	body: ApiError;
 }
 
-/** Standard Schema issues per request target, as thrown by `defineHandler()` in `cause`. */
-const validationFailureSchema = v.object({
-	issues: v.array(
-		v.object({
-			slot: v.picklist(["param", "query"]),
-			issues: v.array(
-				v.object({
-					message: v.string(),
-					path: v.optional(
-						v.array(v.union([v.object({ key: v.unknown() }), v.string(), v.number(), v.symbol()])),
-					),
-				}),
-			),
-		}),
-	),
-});
+/** Invalid path or query parameters. */
+export class ValidationError extends Error {
+	override readonly name = "ValidationError";
+	readonly issues: Array<ValidationIssue>;
 
-/** `defineHandler()` throws a 400 `HTTPException` with the schema issues as `cause`. */
-function getValidationIssues(error: HTTPException): Array<ValidationIssue> | null {
-	if (error.status !== 400) {
-		return null;
+	constructor(issues: Array<ValidationIssue>) {
+		super("Invalid request parameters");
+		this.issues = issues;
 	}
-
-	const result = v.safeParse(validationFailureSchema, error.cause);
-	if (!result.success) {
-		return null;
-	}
-
-	return result.output.issues.flatMap(({ slot, issues }) => {
-		return issues.map(({ message, path }) => {
-			const name = (path ?? [])
-				.map((segment) => String(typeof segment === "object" ? segment.key : segment))
-				.join(".");
-			return { in: slot, name, message };
-		});
-	});
 }
 
 /**
@@ -85,14 +61,11 @@ function getValidationIssues(error: HTTPException): Array<ValidationIssue> | nul
  * logged by the logger middleware.
  */
 export function getApiErrorResponse(error: unknown): ApiErrorResponse {
-	if (error instanceof HTTPException) {
-		const issues = getValidationIssues(error);
-		if (issues != null) {
-			return {
-				status: 400,
-				body: { code: "validation_error", message: "Invalid request parameters", issues },
-			};
-		}
+	if (error instanceof ValidationError) {
+		return {
+			status: 400,
+			body: { code: "validation_error", message: error.message, issues: error.issues },
+		};
 	}
 
 	/** The config is authored in redmine, so this is an upstream problem, not a client error. */
@@ -106,22 +79,24 @@ export function getApiErrorResponse(error: unknown): ApiErrorResponse {
 		};
 	}
 
-	if (error instanceof RedmineHttpError) {
-		if (error.response.status === 404) {
-			return { status: 404, body: { code: "service_not_found", message: "Service not found" } };
-		}
+	if (error instanceof ServiceNotFoundError) {
+		return { status: 404, body: { code: "service_not_found", message: "Service not found" } };
+	}
 
-		/** Includes rejected credentials, which is a server misconfiguration, not a client error. */
+	/** Includes rejected credentials, which is a server misconfiguration, not a client error. */
+	if (error instanceof UpstreamError) {
 		return { status: 502, body: { code: "upstream_error", message: "Redmine api error" } };
 	}
 
-	if (error instanceof RedmineUnreachableError) {
-		return error.timedOut
-			? { status: 504, body: { code: "upstream_timeout", message: "Redmine api timed out" } }
-			: {
-					status: 502,
-					body: { code: "upstream_unavailable", message: "Redmine api unreachable" },
-				};
+	if (error instanceof UpstreamUnavailableError) {
+		return {
+			status: 502,
+			body: { code: "upstream_unavailable", message: "Redmine api unreachable" },
+		};
+	}
+
+	if (error instanceof UpstreamTimeoutError) {
+		return { status: 504, body: { code: "upstream_timeout", message: "Redmine api timed out" } };
 	}
 
 	return { status: 500, body: { code: "internal_error", message: "Internal server error" } };

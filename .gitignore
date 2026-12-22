@@ -2,8 +2,7 @@
 node_modules/
 
 # build output
-/imprint-service
-/imprint-service.map
+/server.js
 
 # logs
 *.log

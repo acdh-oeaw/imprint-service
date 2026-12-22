@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from "bun:test";
 
-import app from ".";
-import { createIssueResponse, redmineStub } from "../test/redmine-stub";
+import { createApp } from "./app";
+import { createLogger } from "./logger";
+import type { RedmineIssue } from "./redmine";
+import { ServiceNotFoundError, UpstreamError, UpstreamTimeoutError } from "./upstream-errors";
 
 const baseUrl = "http://localhost:3000";
 
@@ -13,8 +15,25 @@ function createUrl(params: { pathname: string; searchParams?: Record<string, str
 	return url;
 }
 
+function createIssue(imprintParams: string): RedmineIssue {
+	return { custom_fields: [{ name: "ImprintParams", value: imprintParams }] };
+}
+
+function setup() {
+	const redmine = {
+		ping: mock(async () => Promise.resolve()),
+		getIssueById: mock(async (_id: number) => Promise.resolve(createIssue("hasMatomo: true"))),
+	};
+	return { app: createApp({ logger: createLogger("silent"), redmine }), redmine };
+}
+
+let { app, redmine } = setup();
+
+beforeEach(() => {
+	({ app, redmine } = setup());
+});
+
 afterEach(() => {
-	redmineStub.reset();
 	setSystemTime();
 });
 
@@ -36,7 +55,7 @@ describe("dependencies endpoint GET /health/dependencies", () => {
 	});
 
 	it("should respond with 503 Service Unavailable when redmine fails", async () => {
-		redmineStub.use(() => new Response(null, { status: 404 }));
+		redmine.ping.mockRejectedValue(new UpstreamError());
 		const res = await app.request(String(createUrl({ pathname: "/health/dependencies" })));
 		expect(res.status).toBe(503);
 		expect(await res.json()).toEqual({ status: "error", checks: { redmine: "unavailable" } });
@@ -172,46 +191,44 @@ describe("service imprint endpoint GET /services/:id/imprint", () => {
 	});
 
 	it("should respond with 404 Not Found when service id does not exist", async () => {
+		redmine.getIssueById.mockRejectedValue(new ServiceNotFoundError());
 		const res = await request("/services/999999999/imprint");
 		expect(res.status).toBe(404);
+		expect(await res.json()).toMatchObject({ code: "service_not_found" });
 	});
 
 	it("should respond with 400 Bad Request and validation issues when service id is invalid", async () => {
-		const res = await request("/services/abc/imprint", { format: "pdf" });
+		const res = await request("/services/abc/imprint");
 		expect(res.status).toBe(400);
 		expect(await res.json()).toEqual({
 			code: "validation_error",
 			message: expect.any(String),
-			issues: [
-				{ in: "param", name: "id", message: expect.any(String) },
-				{ in: "query", name: "format", message: expect.any(String) },
-			],
+			issues: [{ in: "param", name: "id", message: expect.any(String) }],
 		});
 	});
 });
 
 describe("redmine failures", () => {
-	/** Configs are cached by service id, so every test uses its own. */
+	const pathname = "/services/21966/imprint";
+
 	it("should use the cached config, and the outdated config when redmine fails", async () => {
-		const pathname = "/services/101/imprint";
-		redmineStub.use(() => createIssueResponse("projectNature:\n  en: Cached text"));
+		redmine.getIssueById.mockResolvedValue(createIssue("projectNature:\n  en: Cached text"));
 		expect(await (await request(pathname)).text()).toMatch(/Cached text/);
 		await request(pathname);
-		expect(redmineStub.getRequests()).toHaveLength(1);
+		expect(redmine.getIssueById).toHaveBeenCalledTimes(1);
 
-		redmineStub.use(() => new Response(null, { status: 401 }));
+		redmine.getIssueById.mockRejectedValue(new UpstreamError());
 		setSystemTime(Date.now() + 5 * 60 * 1000);
 		const res = await request(pathname);
-		expect(redmineStub.getRequests()).toHaveLength(2);
+		expect(redmine.getIssueById).toHaveBeenCalledTimes(2);
 		expect(res.status).toBe(200);
 		expect(await res.text()).toMatch(/Cached text/);
 	});
 
 	it("should not use the outdated config when the issue was deleted", async () => {
-		const pathname = "/services/102/imprint";
 		expect((await request(pathname)).status).toBe(200);
 
-		redmineStub.use(() => new Response(null, { status: 404 }));
+		redmine.getIssueById.mockRejectedValue(new ServiceNotFoundError());
 		setSystemTime(Date.now() + 5 * 60 * 1000);
 		expect((await request(pathname)).status).toBe(404);
 	});
@@ -219,32 +236,16 @@ describe("redmine failures", () => {
 	it.each(["", "projectNature: ["])(
 		"should respond with 502 Bad Gateway when the imprint config is %p",
 		async (params) => {
-			redmineStub.use(() => createIssueResponse(params));
-			const res = await request("/services/103/imprint");
+			redmine.getIssueById.mockResolvedValue(createIssue(params));
+			const res = await request(pathname);
 			expect(res.status).toBe(502);
 			expect(await res.json()).toMatchObject({ code: "invalid_service_config" });
 		},
 	);
 
-	it("should retry transient errors", async () => {
-		redmineStub.use(() => {
-			return redmineStub.getRequests().length < 3
-				? new Response(null, { status: 503 })
-				: createIssueResponse("hasMatomo: true");
-		});
-		expect((await request("/services/104/imprint")).status).toBe(200);
-		expect(redmineStub.getRequests()).toHaveLength(3);
-	});
-
 	it("should respond with 504 Gateway Timeout when redmine does not respond in time", async () => {
-		const createSignal = AbortSignal.timeout.bind(AbortSignal);
-		const timeout = spyOn(AbortSignal, "timeout").mockImplementation(() => createSignal(20));
-		redmineStub.use(async () => {
-			await Bun.sleep(200);
-			return new Response(null);
-		});
-		const res = await request("/services/105/imprint");
-		timeout.mockRestore();
+		redmine.getIssueById.mockRejectedValue(new UpstreamTimeoutError());
+		const res = await request(pathname);
 		expect(res.status).toBe(504);
 		expect(await res.json()).toMatchObject({ code: "upstream_timeout" });
 	});

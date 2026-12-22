@@ -1,7 +1,18 @@
 import { once } from "node:events";
 
+import { createApp } from "./app";
 import { env } from "./env";
-import app from "./index";
+import { createLogger } from "./logger";
+import { createRedmineClient } from "./redmine";
+
+const app = createApp({
+	logger: createLogger(env.LOG_LEVEL),
+	redmine: createRedmineClient({
+		baseUrl: env.REDMINE_API_BASE_URL,
+		user: env.REDMINE_USER,
+		password: env.REDMINE_PASSWORD,
+	}),
+});
 
 const server = Bun.serve({ fetch: app.fetch, port: env.PORT });
 

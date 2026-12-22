@@ -54,7 +54,8 @@ Errors respond with a JSON body with a `code` and a human-readable `message`:
 | `upstream_timeout`       | 504    | The Redmine API did not respond in time              |
 | `internal_error`         | 500    | Unexpected error                                     |
 
-`validation_error` lists every invalid value:
+`validation_error` lists every invalid path parameter or, when the path is valid, every invalid query
+parameter:
 
 ```json
 {
@@ -114,7 +115,7 @@ Run a development server at <http://localhost:3000>:
 bun run dev
 ```
 
-Run tests, which use a local stub instead of the Redmine API:
+Run tests, which do not need the Redmine API:
 
 ```bash
 bun run test

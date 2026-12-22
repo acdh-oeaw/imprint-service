@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# build
-FROM oven/bun:1-slim AS build
+# base
+FROM oven/bun:1-slim AS base
 
 WORKDIR /usr/src/app
+
+# build
+FROM base AS build
 
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -13,11 +16,11 @@ ENV NODE_ENV=production
 RUN bun run build
 
 # serve
-FROM gcr.io/distroless/base-debian13:nonroot AS serve
+FROM base AS serve
 
-WORKDIR /usr/src/app
+COPY --from=build /usr/src/app/server.js .
 
-COPY --from=build /usr/src/app/imprint-service .
+USER bun
 
 EXPOSE 3000
-ENTRYPOINT [ "./imprint-service" ]
+ENTRYPOINT [ "bun", "run", "server.js" ]

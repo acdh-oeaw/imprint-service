@@ -21,7 +21,7 @@ interface Template {
 	partials: Record<PartialName, string>;
 }
 
-/** Templates are imported as text, so they are embedded in the compiled executable. */
+/** Templates are imported as text, so they are embedded in the bundle. */
 const templatesByLocale: Record<Locale, Template> = {
 	de: {
 		template: deTemplate,

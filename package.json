@@ -8,14 +8,14 @@
 		"#/*": "./*"
 	},
 	"scripts": {
-		"build": "bun compile --trim --outfile=imprint-service ./src/server.ts",
+		"build": "bun build --target=bun --sourcemap=inline --outfile=server.js ./src/server.ts",
 		"dev": "bun run --hot ./src/server.ts | pino-pretty",
 		"format:check": "bun fmt --check",
 		"format:fix": "bun fmt",
 		"lint:check": "bun lint",
 		"lint:fix": "bun lint --fix",
 		"test": "bun test",
-		"test:live": "REDMINE_LIVE=1 bun test ./test/live.ts",
+		"test:live": "bun test ./test/live.ts",
 		"types:check": "bun check"
 	},
 	"dependencies": {

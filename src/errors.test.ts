@@ -2,20 +2,21 @@ import { describe, expect, it } from "bun:test";
 
 import { HTTPException } from "hono/http-exception";
 
-import { getApiErrorResponse } from "./errors";
+import { getApiErrorResponse, ValidationError } from "./errors";
 import { ImprintConfigParseError } from "./imprint-config";
-import { RedmineHttpError, RedmineUnreachableError } from "./redmine";
+import {
+	ServiceNotFoundError,
+	UpstreamError,
+	UpstreamTimeoutError,
+	UpstreamUnavailableError,
+} from "./upstream-errors";
 
 describe("getApiErrorResponse", () => {
 	it("should map validation failures to validation_error with issues", () => {
-		const error = new HTTPException(400, {
-			cause: {
-				issues: [
-					{ slot: "param", issues: [{ message: "Invalid number", path: [{ key: "id" }] }] },
-					{ slot: "query", issues: [{ message: "Invalid type", path: ["format"] }] },
-				],
-			},
-		});
+		const error = new ValidationError([
+			{ in: "param", name: "id", message: "Invalid number" },
+			{ in: "query", name: "format", message: "Invalid type" },
+		]);
 		expect(getApiErrorResponse(error)).toEqual({
 			status: 400,
 			body: {
@@ -29,7 +30,7 @@ describe("getApiErrorResponse", () => {
 		});
 	});
 
-	it("should map other http exceptions to internal_error", () => {
+	it("should map http exceptions to internal_error", () => {
 		const { status, body } = getApiErrorResponse(new HTTPException(400, { message: "Bad" }));
 		expect(status).toBe(500);
 		expect(body.code).toBe("internal_error");
@@ -41,36 +42,26 @@ describe("getApiErrorResponse", () => {
 		expect(body.code).toBe("invalid_service_config");
 	});
 
-	it("should map missing redmine issue to service_not_found", () => {
-		const { status, body } = getApiErrorResponse(
-			new RedmineHttpError(new Response(null, { status: 404 })),
-		);
+	it("should map missing services to service_not_found", () => {
+		const { status, body } = getApiErrorResponse(new ServiceNotFoundError());
 		expect(status).toBe(404);
 		expect(body.code).toBe("service_not_found");
 	});
 
-	it("should map rejected redmine credentials and other redmine errors to upstream_error", () => {
-		for (const upstreamStatus of [401, 403, 500]) {
-			const { status, body } = getApiErrorResponse(
-				new RedmineHttpError(new Response(null, { status: upstreamStatus })),
-			);
-			expect(status).toBe(502);
-			expect(body.code).toBe("upstream_error");
-		}
+	it("should map upstream errors to upstream_error, without exposing details", () => {
+		const { status, body } = getApiErrorResponse(new UpstreamError("Responded with 401"));
+		expect(status).toBe(502);
+		expect(body).toEqual({ code: "upstream_error", message: "Redmine api error" });
 	});
 
-	it("should map unreachable redmine to upstream_unavailable", () => {
-		const { status, body } = getApiErrorResponse(
-			new RedmineUnreachableError(new TypeError("fetch failed")),
-		);
+	it("should map unreachable upstream to upstream_unavailable", () => {
+		const { status, body } = getApiErrorResponse(new UpstreamUnavailableError());
 		expect(status).toBe(502);
 		expect(body.code).toBe("upstream_unavailable");
 	});
 
-	it("should map redmine timeouts to upstream_timeout", () => {
-		const { status, body } = getApiErrorResponse(
-			new RedmineUnreachableError(new DOMException("timed out", "TimeoutError")),
-		);
+	it("should map upstream timeouts to upstream_timeout", () => {
+		const { status, body } = getApiErrorResponse(new UpstreamTimeoutError());
 		expect(status).toBe(504);
 		expect(body.code).toBe("upstream_timeout");
 	});

@@ -2,7 +2,19 @@
 
 import { describe, expect, it } from "bun:test";
 
-import app from "../src";
+import { createApp } from "../src/app";
+import { env } from "../src/env";
+import { createLogger } from "../src/logger";
+import { createRedmineClient } from "../src/redmine";
+
+const app = createApp({
+	logger: createLogger(env.LOG_LEVEL),
+	redmine: createRedmineClient({
+		baseUrl: env.REDMINE_API_BASE_URL,
+		user: env.REDMINE_USER,
+		password: env.REDMINE_PASSWORD,
+	}),
+});
 
 describe("live redmine api", () => {
 	it("should be reachable", async () => {
