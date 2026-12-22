@@ -37,7 +37,7 @@ describe("getApiErrorResponse", () => {
 
 	it("should map invalid imprint config to invalid_service_config", () => {
 		const { status, body } = getApiErrorResponse(new ImprintConfigParseError("bad yaml"));
-		expect(status).toBe(400);
+		expect(status).toBe(502);
 		expect(body.code).toBe("invalid_service_config");
 	});
 

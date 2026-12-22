@@ -45,10 +45,10 @@ Errors respond with a JSON body with a `code` and a human-readable `message`:
 | Code                     | Status | Description                                          |
 | ------------------------ | ------ | ---------------------------------------------------- |
 | `validation_error`       | 400    | Invalid path or query parameters, listed in `issues` |
-| `invalid_service_config` | 400    | Invalid "ImprintParams" in the Redmine service issue |
 | `not_found`              | 404    | Unknown route                                        |
 | `service_not_found`      | 404    | Redmine service issue does not exist                 |
 | `method_not_allowed`     | 405    | Only `GET` and `HEAD` are supported                  |
+| `invalid_service_config` | 502    | Invalid "ImprintParams" in the Redmine service issue |
 | `upstream_error`         | 502    | The Redmine API responded with an error              |
 | `upstream_unavailable`   | 502    | The Redmine API is unreachable                       |
 | `upstream_timeout`       | 504    | The Redmine API did not respond in time              |
@@ -73,8 +73,9 @@ Errors respond with a JSON body with a `code` and a human-readable `message`:
 ### Healthchecks
 
 - `/health/live`: Liveness, responds with `{"status":"ok"}` while the service is running.
-- `/health/ready`: Readiness, additionally checks that the Redmine API is reachable, and responds
-  with status 503 when it is not.
+- `/health/dependencies`: Checks that the Redmine API is reachable, and responds with status 503 when
+  it is not. Use this for monitoring, not for cluster probes, because the service still works without
+  Redmine.
 
 ### Deprecated routes
 
@@ -83,7 +84,7 @@ their replacement, and will be removed in the future:
 
 - `/:service-id`: Use `/services/:service-id/imprint` instead.
 - `/:service-id?redmine=disabled`: Use `/imprint` instead.
-- `/`: Use `/health/ready` instead.
+- `/`: Use `/health/dependencies` instead.
 
 ### Custom text
 
@@ -91,6 +92,9 @@ Custom text for "copyright notice", "matomo notice", "project nature", "responsi
 "website-aim" can be provided via the "ImprintParams" custom YAML field in the Redmine service
 issue. Note: To use line-breaks in YAML, mark the text block with a
 ["literal block style"](https://yaml-multiline.info/) indicator `|-`.
+
+Custom text is cached for 5 minutes, so changes in Redmine can take that long to show up. When Redmine
+is not available, the last known text is used.
 
 ## How to run locally
 
@@ -108,4 +112,16 @@ Run a development server at <http://localhost:3000>:
 
 ```bash
 bun run dev
+```
+
+Run tests, which use a local stub instead of the Redmine API:
+
+```bash
+bun run test
+```
+
+Run smoke tests against the real Redmine API, with the credentials from `.env`:
+
+```bash
+bun run test:live
 ```

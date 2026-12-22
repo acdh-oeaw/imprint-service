@@ -9,3 +9,6 @@ config = ".oxlintrc.json"
 
 [run]
 bun = true
+
+[test]
+preload = ["./test/setup.ts"]

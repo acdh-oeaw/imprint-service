@@ -1,19 +1,22 @@
 import { type Context, type Handler, Hono } from "hono";
 import { cors } from "hono/cors";
-import { defineHandler } from "hono/handler";
+import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
 import * as v from "valibot";
 
 import { deprecated } from "./deprecated";
 import { getApiErrorResponse, methodNotAllowedError, notFoundError } from "./errors";
-import { type ImprintConfig, ImprintConfigParseError, parseImprintConfig } from "./imprint-config";
+import type { ImprintConfig } from "./imprint-config";
 import { locales } from "./locales";
 import { logger, type LoggerEnv } from "./logger";
-import { getCustomFieldValue, getRedmineIssueById, pingRedmine } from "./redmine";
+import { pingRedmine } from "./redmine";
 import { defaultImprintConfig, formats, renderImprint, type RenderedImprint } from "./render";
+import { serviceImprintConfigs } from "./service-config";
 
 const app = new Hono<LoggerEnv>({ strict: false });
+
+const { defineHandler } = createFactory<LoggerEnv>();
 
 app.use(cors(), requestId(), logger());
 
@@ -31,8 +34,8 @@ interface HealthResponse {
 const healthHeaders = { "Cache-Control": "no-store" };
 
 /**
- * Liveness probe, used by cluster. Does not check dependencies, so the pod is not restarted when
- * redmine is down.
+ * Liveness and readiness probe, used by cluster. Does not check dependencies, so the pod is neither
+ * restarted nor taken out of service when redmine is down.
  */
 app
 	.get("/health/live", (c) => {
@@ -40,9 +43,9 @@ app
 	})
 	.all(methodNotAllowed);
 
-/** Readiness probe, used by cluster. Checks that the redmine api is reachable. */
+/** Checks that the redmine api is reachable. For monitoring, not for cluster probes. */
 app
-	.get("/health/ready", async (c) => {
+	.get("/health/dependencies", async (c) => {
 		try {
 			await pingRedmine();
 		} catch (error) {
@@ -67,14 +70,14 @@ app
 	.all(methodNotAllowed);
 
 /**
- * Legacy healthcheck, kept for existing callers until they have moved to `/health/ready`.
+ * Legacy healthcheck, kept for existing callers until they have moved to `/health/dependencies`.
  *
- * @deprecated Use `/health/live` or `/health/ready` instead.
+ * @deprecated Use `/health/live` or `/health/dependencies` instead.
  */
 app
 	.get(
 		"/",
-		deprecated(() => "/health/ready"),
+		deprecated(() => "/health/dependencies"),
 		async (c) => {
 			/** Failures respond with the common error format, e.g. `upstream_unavailable`. */
 			await pingRedmine();
@@ -93,23 +96,30 @@ const searchParamsSchema = v.object({
 	locale: v.optional(
 		v.pipe(
 			v.string(),
-			v.transform((input) => new Intl.Locale(input).language),
+			/** `Intl.Locale` throws on malformed language tags, e.g. "de_AT". */
+			v.rawTransform(({ dataset, addIssue, NEVER }) => {
+				try {
+					return new Intl.Locale(dataset.value).language;
+				} catch {
+					addIssue({ message: "Invalid language tag" });
+					return NEVER;
+				}
+			}),
 			v.picklist(locales),
 		),
 		"en",
 	),
 });
 
-/** Imprint config from the "ImprintParams" custom field of a redmine service issue. */
-async function getServiceImprintConfig(id: number): Promise<ImprintConfig> {
-	const params = getCustomFieldValue(await getRedmineIssueById(id), "ImprintParams");
+/** Falls back to the last known config when redmine fails. */
+async function getServiceImprintConfig(c: Context<LoggerEnv>, id: number): Promise<ImprintConfig> {
+	const { value, refreshError } = await serviceImprintConfigs.get(id);
 
-	/** Redmine returns an empty string for unset custom fields. */
-	if (typeof params !== "string" || params.trim() === "") {
-		throw new ImprintConfigParseError('Missing "ImprintParams" custom field');
+	if (refreshError != null) {
+		c.var.logger.warn({ id, err: refreshError }, "Using outdated imprint config");
 	}
 
-	return parseImprintConfig(params);
+	return value;
 }
 
 function sendImprint(c: Context, { body, contentType }: RenderedImprint): Response {
@@ -137,7 +147,7 @@ app
 		"/services/:id/imprint",
 		defineHandler({ param: pathParamsSchema, query: searchParamsSchema })(
 			async (c, { param, query }) => {
-				const config = await getServiceImprintConfig(param.id);
+				const config = await getServiceImprintConfig(c, param.id);
 
 				return sendImprint(c, renderImprint(config, query));
 			},
@@ -177,7 +187,9 @@ app
 				const { redmine, ...params } = query;
 
 				const config =
-					redmine !== "disabled" ? await getServiceImprintConfig(param.id) : defaultImprintConfig;
+					redmine !== "disabled"
+						? await getServiceImprintConfig(c, param.id)
+						: defaultImprintConfig;
 
 				return sendImprint(c, renderImprint(config, params));
 			},
@@ -193,7 +205,7 @@ app.notFound((c) => {
 app.onError((error, c) => {
 	const { status, body } = getApiErrorResponse(error);
 
-	/** Handlers can attach a custom response to an `HTTPException`, e.g. the readiness probe. */
+	/** Handlers can attach a custom response to an `HTTPException`, e.g. the dependencies healthcheck. */
 	if (error instanceof HTTPException && error.res != null && body.code !== "validation_error") {
 		return error.getResponse();
 	}

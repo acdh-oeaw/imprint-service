@@ -29,7 +29,7 @@ livenessProbe:
   scheme: "HTTP"
   probeType: "httpGet"
 readinessProbe:
-  path: "/health/ready"
+  path: "/health/live"
   initialDelaySeconds: 5
   timeoutSeconds: 3
   scheme: "HTTP"

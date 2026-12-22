@@ -15,6 +15,7 @@
 		"lint:check": "bun lint",
 		"lint:fix": "bun lint --fix",
 		"test": "bun test",
+		"test:live": "REDMINE_LIVE=1 bun test ./test/live.ts",
 		"types:check": "bun check"
 	},
 	"dependencies": {

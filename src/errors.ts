@@ -95,9 +95,10 @@ export function getApiErrorResponse(error: unknown): ApiErrorResponse {
 		}
 	}
 
+	/** The config is authored in redmine, so this is an upstream problem, not a client error. */
 	if (error instanceof ImprintConfigParseError) {
 		return {
-			status: 400,
+			status: 502,
 			body: {
 				code: "invalid_service_config",
 				message: `Invalid imprint config in redmine service issue: ${error.message}`,

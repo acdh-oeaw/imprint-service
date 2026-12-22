@@ -1,6 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 
 import app from ".";
+import { createIssueResponse, redmineStub } from "../test/redmine-stub";
 
 const baseUrl = "http://localhost:3000";
 
@@ -12,6 +13,11 @@ function createUrl(params: { pathname: string; searchParams?: Record<string, str
 	return url;
 }
 
+afterEach(() => {
+	redmineStub.reset();
+	setSystemTime();
+});
+
 describe("liveness endpoint GET /health/live", () => {
 	it("should respond with 200 OK", async () => {
 		const res = await app.request(String(createUrl({ pathname: "/health/live" })));
@@ -21,12 +27,19 @@ describe("liveness endpoint GET /health/live", () => {
 	});
 });
 
-describe("readiness endpoint GET /health/ready", () => {
+describe("dependencies endpoint GET /health/dependencies", () => {
 	it("should respond with 200 OK", async () => {
-		const res = await app.request(String(createUrl({ pathname: "/health/ready" })));
+		const res = await app.request(String(createUrl({ pathname: "/health/dependencies" })));
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Cache-Control")).toBe("no-store");
 		expect(await res.json()).toEqual({ status: "ok", checks: { redmine: "ok" } });
+	});
+
+	it("should respond with 503 Service Unavailable when redmine fails", async () => {
+		redmineStub.use(() => new Response(null, { status: 404 }));
+		const res = await app.request(String(createUrl({ pathname: "/health/dependencies" })));
+		expect(res.status).toBe(503);
+		expect(await res.json()).toEqual({ status: "error", checks: { redmine: "unavailable" } });
 	});
 });
 
@@ -35,7 +48,7 @@ describe("deprecated healthcheck endpoint GET /", () => {
 		const res = await app.request(String(createUrl({ pathname: "/" })));
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Deprecation")).toBe("@1796688000");
-		expect(res.headers.get("Link")).toBe('</health/ready>; rel="successor-version"');
+		expect(res.headers.get("Link")).toBe('</health/dependencies>; rel="successor-version"');
 		expect(await res.text()).toBe("OK");
 	});
 });
@@ -111,6 +124,19 @@ describe("default imprint endpoint GET /imprint", () => {
 		});
 	});
 
+	it.each(["de_AT", "", "not valid"])(
+		"should respond with 400 Bad Request when locale is the malformed language tag %p",
+		async (locale) => {
+			const res = await request("/imprint", { locale });
+			expect(res.status).toBe(400);
+			expect(await res.json()).toEqual({
+				code: "validation_error",
+				message: expect.any(String),
+				issues: [{ in: "query", name: "locale", message: "Invalid language tag" }],
+			});
+		},
+	);
+
 	it("should respond to HEAD requests", async () => {
 		const res = await request("/imprint", undefined, { method: "HEAD" });
 		expect(res.status).toBe(200);
@@ -164,6 +190,66 @@ describe("service imprint endpoint GET /services/:id/imprint", () => {
 	});
 });
 
+describe("redmine failures", () => {
+	/** Configs are cached by service id, so every test uses its own. */
+	it("should use the cached config, and the outdated config when redmine fails", async () => {
+		const pathname = "/services/101/imprint";
+		redmineStub.use(() => createIssueResponse("projectNature:\n  en: Cached text"));
+		expect(await (await request(pathname)).text()).toMatch(/Cached text/);
+		await request(pathname);
+		expect(redmineStub.getRequests()).toHaveLength(1);
+
+		redmineStub.use(() => new Response(null, { status: 401 }));
+		setSystemTime(Date.now() + 5 * 60 * 1000);
+		const res = await request(pathname);
+		expect(redmineStub.getRequests()).toHaveLength(2);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toMatch(/Cached text/);
+	});
+
+	it("should not use the outdated config when the issue was deleted", async () => {
+		const pathname = "/services/102/imprint";
+		expect((await request(pathname)).status).toBe(200);
+
+		redmineStub.use(() => new Response(null, { status: 404 }));
+		setSystemTime(Date.now() + 5 * 60 * 1000);
+		expect((await request(pathname)).status).toBe(404);
+	});
+
+	it.each(["", "projectNature: ["])(
+		"should respond with 502 Bad Gateway when the imprint config is %p",
+		async (params) => {
+			redmineStub.use(() => createIssueResponse(params));
+			const res = await request("/services/103/imprint");
+			expect(res.status).toBe(502);
+			expect(await res.json()).toMatchObject({ code: "invalid_service_config" });
+		},
+	);
+
+	it("should retry transient errors", async () => {
+		redmineStub.use(() => {
+			return redmineStub.getRequests().length < 3
+				? new Response(null, { status: 503 })
+				: createIssueResponse("hasMatomo: true");
+		});
+		expect((await request("/services/104/imprint")).status).toBe(200);
+		expect(redmineStub.getRequests()).toHaveLength(3);
+	});
+
+	it("should respond with 504 Gateway Timeout when redmine does not respond in time", async () => {
+		const createSignal = AbortSignal.timeout.bind(AbortSignal);
+		const timeout = spyOn(AbortSignal, "timeout").mockImplementation(() => createSignal(20));
+		redmineStub.use(async () => {
+			await Bun.sleep(200);
+			return new Response(null);
+		});
+		const res = await request("/services/105/imprint");
+		timeout.mockRestore();
+		expect(res.status).toBe(504);
+		expect(await res.json()).toMatchObject({ code: "upstream_timeout" });
+	});
+});
+
 describe("deprecated imprint endpoint GET /:id", () => {
 	const serviceId = 21966;
 
@@ -204,7 +290,7 @@ describe("unsupported methods", () => {
 		for (const pathname of [
 			"/",
 			"/health/live",
-			"/health/ready",
+			"/health/dependencies",
 			"/imprint",
 			"/services/21966/imprint",
 			"/21966",
