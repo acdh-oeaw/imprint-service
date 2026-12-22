@@ -1,12 +1,23 @@
 import * as v from "valibot";
 
-import type { RedmineIssue } from "./redmine";
+/**
+ * Treats blank text as unset, like a key without value (which is parsed as `null`), because authors
+ * use `""` to mean that there is no custom text.
+ */
+function unsetWhenBlank<TSchema extends v.GenericSchema>(schema: TSchema) {
+	return v.nullish(
+		v.pipe(
+			v.unknown(),
+			v.transform((input) => (typeof input === "string" && input.trim() === "" ? null : input)),
+			v.nullable(schema),
+		),
+	);
+}
 
-/** An empty section (a key without value) is parsed as `null`, and treated as unset. */
-const localizedTextSchema = v.nullish(
+const localizedTextSchema = unsetWhenBlank(
 	v.object({
-		de: v.nullish(v.pipe(v.string(), v.nonEmpty())),
-		en: v.nullish(v.pipe(v.string(), v.nonEmpty())),
+		de: unsetWhenBlank(v.string()),
+		en: unsetWhenBlank(v.string()),
 	}),
 );
 
@@ -54,15 +65,13 @@ function parseYaml(input: string): unknown {
 	}
 }
 
-export function getImprintConfig(issue: RedmineIssue): ImprintConfig {
-	const params = issue.custom_fields.find((field) => field.name === "ImprintParams")?.value;
-
-	/** Redmine returns an empty string for unset custom fields. */
-	if (typeof params !== "string" || params.trim() === "") {
-		throw new ImprintConfigParseError('Missing "ImprintParams" custom field');
+/** Parses and validates a yaml imprint config, as authored in a redmine service issue. */
+export function parseImprintConfig(input: string): ImprintConfig {
+	if (input.trim() === "") {
+		throw new ImprintConfigParseError("Empty imprint config");
 	}
 
-	const result = v.safeParse(imprintConfigSchema, parseYaml(params));
+	const result = v.safeParse(imprintConfigSchema, parseYaml(input));
 
 	if (!result.success) {
 		throw new ImprintConfigParseError(v.summarize(result.issues), { cause: result.issues });

@@ -18,9 +18,9 @@ RUN bun run build
 # serve
 FROM base AS serve
 
-COPY --from=build /usr/src/app/index.js .
-COPY --from=build /usr/src/app/content content
+COPY --from=build /usr/src/app/server.js .
 
 USER bun
+
 EXPOSE 3000
-ENTRYPOINT [ "bun", "run", "index.js" ]
+ENTRYPOINT [ "bun", "run", "server.js" ]

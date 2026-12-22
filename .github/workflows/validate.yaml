@@ -46,9 +46,8 @@ jobs:
       - name: Typecheck
         run: bun run types:check
 
-      # Not running tests in ci/cd because they actually talk to the redmine api.
-      # - name: Test
-      #   run: bun run test
+      - name: Test
+        run: bun run test
 
   build-deploy:
     name: Build and deploy

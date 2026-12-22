@@ -1,18 +1,15 @@
 import { structuredLogger, type StructuredLoggerEnv } from "@hono/structured-logger";
 import type { Context } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
-import pino, { type Logger } from "pino";
-
-import { env } from "./env";
+import pino, { type LevelWithSilent, type Logger } from "pino";
 
 export type { Logger };
 
 export type LoggerEnv = StructuredLoggerEnv<Logger>;
 
-const rootLogger = pino({
-	level: env.LOG_LEVEL,
-	serializers: { err: pino.stdSerializers.errWithCause },
-});
+export function createLogger(level: LevelWithSilent): Logger {
+	return pino({ level, serializers: { err: pino.stdSerializers.errWithCause } });
+}
 
 function logResponse(logger: Logger, c: Context, elapsedMs: number, error?: Error): void {
 	const { status } = c.res;
@@ -30,7 +27,8 @@ function logResponse(logger: Logger, c: Context, elapsedMs: number, error?: Erro
 	);
 }
 
-export function logger() {
+/** Logs every request, and provides a request-specific child logger as `c.var.logger`. */
+export function requestLogger(rootLogger: Logger) {
 	return structuredLogger<{ Variables: RequestIdVariables }, Logger>({
 		createLogger(c) {
 			return rootLogger.child({ reqId: c.get("requestId") });

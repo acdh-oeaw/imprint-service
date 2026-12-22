@@ -1,32 +1,12 @@
-## .gitignore ##
+# ignore everything by default, and only allow files needed for the image build.
 
-# dependencies
-node_modules/
+*
 
-# logs
-*.log
+!/bun.lock
+!/bunfig.toml
+!/package.json
+!/tsconfig.json
 
-# non-public environment variables
-.env
-.env.*
-!.env.example
-
-# caches
-*.tsbuildinfo
-
-# misc
-.DS_Store
-.idea/
-
-
-## .dockerignore ##
-
-# git
-.git/
-.gitignore
-
-# github
-.github/
-
-# vscode settings
-.vscode/
+!/content/
+!/src/
+/src/**/*.test.ts
